@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import Animated, {
+    cancelAnimation,
     Easing,
     Extrapolate,
     interpolate,
     useAnimatedStyle,
     useSharedValue,
+    withSequence,
     withTiming
 } from 'react-native-reanimated';
 
@@ -32,17 +34,35 @@ const DonutTimer: React.FC<DonutTimerProps> = ({
     fillColor = 'transparent',
     mode
 }) => {
-    const animatedProgress = useSharedValue(progress);
+    const animatedProgress = useSharedValue(0); // Start from 0 for initial animation
     const wasActiveRef = useRef(isActive);
     const prevProgressRef = useRef(progress);
     const prevDurationRef = useRef(totalDuration);
     const prevModeRef = useRef(mode);
+    const isFirstMountRef = useRef(true);
     const halfSize = size / 2;
     // Radius of the path (center of the stroke)
     const radius = (size - strokeWidth) / 2;
 
     useEffect(() => {
-        // Detect if mode changed
+        // On first mount, animate from 0 to 1 (show refill animation)
+        if (isFirstMountRef.current) {
+            isFirstMountRef.current = false;
+            animatedProgress.value = withSequence(
+                withTiming(0, { duration: 0 }), // Ensure starting from 0
+                withTiming(1, {
+                    duration: 500, // Visible refill animation
+                    easing: Easing.out(Easing.quad),
+                })
+            );
+            prevProgressRef.current = progress;
+            prevModeRef.current = mode;
+            wasActiveRef.current = isActive;
+            prevDurationRef.current = totalDuration;
+            return;
+        }
+
+        // Detect if mode changed (shouldn't happen since component remounts on mode change)
         const modeChanged = mode !== prevModeRef.current && prevModeRef.current !== undefined;
 
         // Detect if this is a reset (progress jumped significantly within same mode)
@@ -51,11 +71,14 @@ const DonutTimer: React.FC<DonutTimerProps> = ({
 
         if (modeChanged) {
             // Mode changed - force animation from 0 to 1 (refill the donut)
-            animatedProgress.value = 0; // Start from empty
-            animatedProgress.value = withTiming(1, {
-                duration: 500, // Visible refill animation
-                easing: Easing.out(Easing.quad),
-            });
+            // Use withSequence to chain: instant reset to 0, then animate to 1
+            animatedProgress.value = withSequence(
+                withTiming(0, { duration: 0 }), // Instant reset to empty
+                withTiming(1, {
+                    duration: 500, // Visible refill animation
+                    easing: Easing.out(Easing.quad),
+                })
+            );
         } else if (isReset) {
             // Reset within same mode - animate to progress
             animatedProgress.value = withTiming(progress, {
@@ -73,11 +96,8 @@ const DonutTimer: React.FC<DonutTimerProps> = ({
                 easing: Easing.linear,
             });
         } else if (wasActiveRef.current && !isActive) {
-            // Transitioning from active to paused
-            animatedProgress.value = withTiming(progress, {
-                duration: 300,
-                easing: Easing.out(Easing.quad),
-            });
+            // Transitioning from active to paused - freeze in place
+            cancelAnimation(animatedProgress);
         } else {
             // Not active and wasn't active (initial state)
             animatedProgress.value = withTiming(progress, {

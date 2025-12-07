@@ -1,3 +1,4 @@
+import CircleTimer from '@/components/CircleTimer';
 import DonutTimer from '@/components/DonutTimer';
 import { Text, View } from '@/components/Themed';
 import { usePomodoro } from '@/context/PomodoroContext';
@@ -82,17 +83,30 @@ export default function TabOneScreen() {
       {/* --- Main Content (Donut Chart) --- */}
       <View style={[styles.contentContainer, { backgroundColor: 'transparent' }]}>
         <View style={styles.donutContainer}>
-          <DonutTimer
-            size={DONUT_SIZE}
-            strokeWidth={STROKE_WIDTH}
-            progress={progress}
-            totalDuration={totalDuration}
-            isActive={isActive}
-            color={theme.accent}
-            trackColor={isBreak ? '#3C6153' : COLORS.secondary}
-            fillColor={theme.bg}
-            mode={mode}
-          />
+          {isBreak ? (
+            <CircleTimer
+              size={DONUT_SIZE}
+              strokeWidth={STROKE_WIDTH}
+              progress={progress}
+              totalDuration={totalDuration}
+              isActive={isActive}
+              color={COLORS.textLight}
+              trackColor={COLORS.textLight}
+              mode={mode}
+            />
+          ) : (
+            <DonutTimer
+              size={DONUT_SIZE}
+              strokeWidth={STROKE_WIDTH}
+              progress={progress}
+              totalDuration={totalDuration}
+              isActive={isActive}
+              color={theme.accent}
+              trackColor={COLORS.secondary}
+              fillColor={theme.bg}
+              mode={mode}
+            />
+          )}
         </View>
 
         {/* Large Timer Display */}
