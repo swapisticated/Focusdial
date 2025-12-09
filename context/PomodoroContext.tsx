@@ -1,4 +1,13 @@
+import { modeSwitchHaptic, timerCompleteHaptic } from '@/utils/haptics';
+import {
+    cancelTimerNotification,
+    requestNotificationPermissions,
+    scheduleTimerNotification,
+    setupNotificationChannel,
+} from '@/utils/notifications';
+import { useAudioPlayer } from 'expo-audio';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 
 // Types
 export type PomodoroMode = 'FOCUS' | 'SHORT_BREAK' | 'LONG_BREAK';
@@ -30,9 +39,9 @@ interface PomodoroContextType {
 }
 
 const defaultSettings: PomodoroSettings = {
-    focusTime: 0.25,
-    shortBreakTime: 0.15,
-    longBreakTime: 15,
+    focusTime: 0.1,
+    shortBreakTime: 0.1,
+    longBreakTime: 0.25,
     autoStartBreaks: true,
     autoStartPomodoros: true,
     longBreakInterval: 4,
@@ -59,8 +68,54 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+    // Timestamp-based tracking for background accuracy
+    const timerEndTimeRef = useRef<number | null>(null);
+
+    // Audio players
+    const focusPlayer = useAudioPlayer(require('@/assets/sounds/focus_complete.mp3'));
+    const breakPlayer = useAudioPlayer(require('@/assets/sounds/break_complete.mp3'));
+
+    // Initialize notifications and audio players on mount
+    useEffect(() => {
+        const init = async () => {
+            // Request notification permissions
+            await requestNotificationPermissions();
+            // Setup Android notification channel
+            await setupNotificationChannel();
+
+            // Initialize audio players to fix seeking issues (expo-audio workaround)
+            focusPlayer.play();
+            focusPlayer.pause();
+            breakPlayer.play();
+            breakPlayer.pause();
+        };
+        init();
+    }, []);
+
+    // Handle app state changes (background -> foreground)
+    useEffect(() => {
+        const handleAppStateChange = (nextAppState: AppStateStatus) => {
+            if (nextAppState === 'active' && isActive && timerEndTimeRef.current) {
+                // App came to foreground, recalculate time left based on timestamp
+                const now = Date.now();
+                const remainingMs = timerEndTimeRef.current - now;
+                const remainingSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+
+                if (remainingSeconds <= 0) {
+                    // Timer already completed while in background
+                    setTimeLeft(0);
+                } else {
+                    setTimeLeft(remainingSeconds);
+                }
+            }
+        };
+
+        const subscription = AppState.addEventListener('change', handleAppStateChange);
+        return () => subscription?.remove();
+    }, [isActive]);
+
     // Transition to next mode (called on timer complete or skip)
-    const transitionToNextMode = useCallback(() => {
+    const transitionToNextMode = useCallback(async () => {
         let nextMode: PomodoroMode;
         let nextCount = pomodorosCompleted;
 
@@ -77,11 +132,24 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             nextMode = 'FOCUS';
         }
 
+        const nextDuration = getDuration(nextMode, settings);
         setMode(nextMode);
-        setTimeLeft(getDuration(nextMode, settings));
+        setTimeLeft(nextDuration);
+
+        // Haptic feedback for mode switch
+        modeSwitchHaptic();
 
         // Auto-start logic
         const shouldAutoStart = nextMode === 'FOCUS' ? settings.autoStartPomodoros : settings.autoStartBreaks;
+
+        if (shouldAutoStart) {
+            // Set the end time and schedule notification for next timer
+            timerEndTimeRef.current = Date.now() + (nextDuration * 1000);
+            await scheduleTimerNotification(nextDuration, nextMode);
+        } else {
+            timerEndTimeRef.current = null;
+        }
+
         setIsActive(shouldAutoStart);
     }, [mode, pomodorosCompleted, settings]);
 
@@ -105,26 +173,66 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     useEffect(() => {
         if (timeLeft === 0 && isActive) {
             setIsActive(false);
-            // Play sound here (future)
+            timerEndTimeRef.current = null;
+
+            // Cancel any pending notification (timer completed naturally)
+            cancelTimerNotification();
+
+            // Haptic feedback
+            timerCompleteHaptic();
+
+            // Play alarm sound - reset position first for replay
+            if (mode === 'FOCUS') {
+                focusPlayer.seekTo(0);
+                focusPlayer.play();
+            } else {
+                breakPlayer.seekTo(0);
+                breakPlayer.play();
+            }
+
             transitionToNextMode();
         }
-    }, [timeLeft, isActive, transitionToNextMode]);
+    }, [timeLeft, isActive, mode, transitionToNextMode, focusPlayer, breakPlayer]);
 
-    const startTimer = useCallback(() => setIsActive(true), []);
+    const startTimer = useCallback(async () => {
+        // Set end time for timestamp-based tracking
+        timerEndTimeRef.current = Date.now() + (timeLeft * 1000);
 
-    const pauseTimer = useCallback(() => setIsActive(false), []);
+        // Schedule notification
+        await scheduleTimerNotification(timeLeft, mode);
 
-    const resetTimer = useCallback(() => {
+        setIsActive(true);
+    }, [timeLeft, mode]);
+
+    const pauseTimer = useCallback(async () => {
         setIsActive(false);
+        timerEndTimeRef.current = null;
+
+        // Cancel scheduled notification
+        await cancelTimerNotification();
+    }, []);
+
+    const resetTimer = useCallback(async () => {
+        setIsActive(false);
+        timerEndTimeRef.current = null;
         setTimeLeft(getDuration(mode, settings));
+
+        // Cancel scheduled notification
+        await cancelTimerNotification();
     }, [mode, settings]);
 
-    const skipTimer = useCallback(() => {
+    const skipTimer = useCallback(async () => {
         setIsActive(false);
+        timerEndTimeRef.current = null;
+
         if (timerRef.current) {
             clearInterval(timerRef.current);
             timerRef.current = null;
         }
+
+        // Cancel scheduled notification
+        await cancelTimerNotification();
+
         transitionToNextMode();
     }, [transitionToNextMode]);
 

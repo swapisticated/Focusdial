@@ -2,20 +2,22 @@ import CircleTimer from '@/components/CircleTimer';
 import DonutTimer from '@/components/DonutTimer';
 import { Text, View } from '@/components/Themed';
 import { usePomodoro } from '@/context/PomodoroContext';
+import { buttonPressHaptic, timerToggleHaptic, timerTouchHaptic } from '@/utils/haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import React from 'react';
-import { Dimensions, StatusBar, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import { Dimensions, Pressable, StatusBar, StyleSheet, TouchableOpacity } from 'react-native';
 
 // --- Swiss Design System ---
 const COLORS = {
-  bg: '#F3F0E6',        // Cream / Bone
+  bg: '#646464',        // Cream / Bone
   bgDark: '#568b75',    // Muted Green (Alternative Theme from ref)
-  primary: '#FF4F30',   // Vibrant Orange-Red
-  secondary: '#FCD298', // Muted Gold
+  primary: '#969696',   // Vibrant Orange-Red
+  secondary: '#2a2a2a', // Muted Gold
   text: '#111111',      // Near Black
   textLight: '#F3F0E6', // Cream for dark backgrounds
   surface: '#EAE6D6',   // Slightly darker cream for elements
+  button: '#BAB8BA'
 };
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
@@ -29,6 +31,11 @@ export default function TabOneScreen() {
     resetTimer,
     skipTimer
   } = usePomodoro();
+
+  // Button pressed states
+  const [isMainButtonPressed, setIsMainButtonPressed] = useState(false);
+  const [isResetButtonPressed, setIsResetButtonPressed] = useState(false);
+  const [isSkipButtonPressed, setIsSkipButtonPressed] = useState(false);
 
   const getTotalDuration = () => {
     switch (mode) {
@@ -48,14 +55,22 @@ export default function TabOneScreen() {
     return `${min}:${sec < 10 ? '0' : ''}${sec}`;
   };
 
-  // Theme Logic based on mode (Green for Break, Cream for Focus)
+  // Theme Logic based on mode (Green for Short Break, Dark for Long Break, Cream for Focus)
   const isBreak = mode !== 'FOCUS';
+  const isLongBreak = mode === 'LONG_BREAK';
+
+  const isFocus = mode === 'FOCUS';
+
   const theme = {
-    bg: isBreak ? COLORS.bgDark : COLORS.bg,
-    text: isBreak ? COLORS.textLight : COLORS.text,
-    accent: isBreak ? '#3C6153' : COLORS.primary, // Darker green on green, Orange on cream
-    buttonBg: isBreak ? '#1a1a1a' : COLORS.primary,
-    buttonText: isBreak ? '#FFFFFF' : COLORS.text,
+    bg: isLongBreak ? '#1a1a1a' : (isBreak ? COLORS.bgDark : COLORS.bg), // Dark grey for long break
+    text: isLongBreak ? '#cccccc' : (isBreak ? COLORS.textLight : COLORS.text), // Light grey text for long break
+    accent: isLongBreak ? '#666666' : (isBreak ? '#3C6153' : COLORS.primary), // Grey accent for long break
+    buttonBg: isLongBreak ? '#2a2a2a' : (isBreak ? '#3C6153' : COLORS.primary), // Darker grey button for long break
+    buttonText: isLongBreak ? '#cccccc' : (isBreak ? '#FFFFFF' : COLORS.button), // Light grey button text for long break
+    secondary: isLongBreak ? '#2a2a2a' : (isBreak ? '#3C6153' : COLORS.secondary),
+    // Pressed state colors
+    buttonPressedBg: isFocus ? '#111111' : (isLongBreak ? '#2a2a2a' : '#3C6153'), // #BAB8BA for focus mode when pressed
+
   };
 
   const DONUT_SIZE = SCREEN_WIDTH * 0.85;
@@ -74,15 +89,15 @@ export default function TabOneScreen() {
           {mode === 'FOCUS'
             ? 'Lock In'
             : mode === 'SHORT_BREAK'
-              ? 'Rest'
-              : 'Keep Resting'}
+              ? 'Take Five'
+              : 'Maintenance'}
 
         </Text>
       </View>
 
       {/* --- Main Content (Donut Chart) --- */}
       <View style={[styles.contentContainer, { backgroundColor: 'transparent' }]}>
-        <View style={styles.donutContainer}>
+        <Pressable style={styles.donutContainer} onPress={timerTouchHaptic}>
           {isBreak ? (
             <CircleTimer
               size={DONUT_SIZE}
@@ -90,8 +105,8 @@ export default function TabOneScreen() {
               progress={progress}
               totalDuration={totalDuration}
               isActive={isActive}
-              color={COLORS.textLight}
-              trackColor={COLORS.textLight}
+              color={theme.accent}
+              trackColor={theme.bg}
               mode={mode}
             />
           ) : (
@@ -107,7 +122,7 @@ export default function TabOneScreen() {
               mode={mode}
             />
           )}
-        </View>
+        </Pressable>
 
         {/* Large Timer Display */}
         <View style={[styles.statsContainer, { backgroundColor: 'transparent' }]}>
@@ -123,36 +138,71 @@ export default function TabOneScreen() {
       </View>
 
       {/* --- Footer Grid --- */}
-      <View style={styles.footerGrid}>
-        {/* Left Col: Main Action */}
-        <View style={[styles.footerCol, { borderRightWidth: 1, borderColor: 'rgba(0,0,0,0.05)', backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center', padding: 0 }]}>
+      <View style={[styles.footerGrid, {
+        borderTopColor: isLongBreak ? 'transparent' : '#373A41',
+        borderTopWidth: 2,
+        backgroundColor: theme.accent
+      }]}>
+        {/* Left Block: Main Action Button */}
+        <TouchableOpacity
+          style={[styles.footerBlockLeft, {
+            backgroundColor:
+              isMainButtonPressed && isFocus ? theme.buttonPressedBg :
+                isActive ? theme.secondary : theme.bg,
+            borderRightWidth: 2,
+            borderColor: isLongBreak ? 'rgba' : '#373A41',
+          }]}
+          onPress={() => {
+            timerToggleHaptic();
+            isActive ? pauseTimer() : startTimer();
+          }}
+          onPressIn={() => setIsMainButtonPressed(true)}
+          onPressOut={() => setIsMainButtonPressed(false)}
+          activeOpacity={1}
+        >
+          <Ionicons
+            name={isActive ? "square" : "play"}
+            size={32}
+            color={theme.buttonText}
+            style={{ marginLeft: isActive ? 0 : 4 }}
+          />
+        </TouchableOpacity>
+
+        {/* Right Column: Reset and Skip Buttons */}
+        <View style={[styles.footerBlockRight, { backgroundColor: theme.bg }]}>
+          {/* Reset Button Block */}
           <TouchableOpacity
-            style={[styles.bigActionButton, { backgroundColor: theme.buttonBg }]}
-            onPress={isActive ? pauseTimer : startTimer}
-            activeOpacity={0.8}
+            style={[styles.footerBlockRightButton, {
+              backgroundColor: isResetButtonPressed ? theme.buttonPressedBg : 'transparent',
+              borderBottomWidth: 2,
+              borderColor: isLongBreak ? 'rgba(200,200,200,0.15)' : '#373A41',
+            }]}
+            onPress={() => {
+              buttonPressHaptic();
+              resetTimer();
+            }}
+            onPressIn={() => setIsResetButtonPressed(true)}
+            onPressOut={() => setIsResetButtonPressed(false)}
+            activeOpacity={1}
           >
-            <Ionicons
-              name={isActive ? "square" : "play"}
-              size={32}
-              color={theme.buttonText}
-              style={{ marginLeft: isActive ? 0 : 4 }}
-            />
+            <Ionicons name="refresh" size={32} color={theme.buttonText} />
           </TouchableOpacity>
-        </View>
 
-        {/* Right Col: Secondary Actions */}
-        <View style={[styles.footerCol, { backgroundColor: 'transparent', padding: 0, justifyContent: 'center' }]}>
-          <View style={[styles.secondaryActions, { backgroundColor: 'transparent' }]}>
-            <TouchableOpacity onPress={resetTimer} style={styles.iconButtonCell} activeOpacity={0.6}>
-              <Ionicons name="refresh" size={28} color={theme.text} />
-            </TouchableOpacity>
-
-            <View style={{ height: 1, width: '100%', backgroundColor: theme.text, opacity: 0.1 }} />
-
-            <TouchableOpacity onPress={skipTimer} style={styles.iconButtonCell} activeOpacity={0.6}>
-              <Ionicons name="play-skip-forward" size={28} color={theme.text} />
-            </TouchableOpacity>
-          </View>
+          {/* Skip Button Block */}
+          <TouchableOpacity
+            style={[styles.footerBlockRightButton, {
+              backgroundColor: isSkipButtonPressed ? theme.buttonPressedBg : 'transparent'
+            }]}
+            onPress={() => {
+              buttonPressHaptic();
+              skipTimer();
+            }}
+            onPressIn={() => setIsSkipButtonPressed(true)}
+            onPressOut={() => setIsSkipButtonPressed(false)}
+            activeOpacity={1}
+          >
+            <Ionicons name="play-skip-forward" size={32} color={theme.buttonText} />
+          </TouchableOpacity>
         </View>
       </View>
     </View>
@@ -197,7 +247,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingBottom: 20,
+    paddingBottom: 5,
   },
   timerText: {
     fontSize: 80,
@@ -231,50 +281,22 @@ const styles = StyleSheet.create({
     height: 200,
     borderTopWidth: 1,
     borderTopColor: 'rgba(0,0,0,0.05)',
-    backgroundColor: 'transparent',
   },
-  footerCol: {
+  footerBlockLeft: {
     flex: 1,
-    padding: 24,
-    justifyContent: 'flex-end',
-    paddingBottom: 40,
-  },
-
-  bigActionButton: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-
     alignItems: 'center',
     justifyContent: 'center',
-    // shadowColor: "#000",
-    // shadowOffset: {
-    //   width: 0,
-    //   height: 4,
-    // },
-    // shadowOpacity: 0.2,
-    // shadowRadius: 5.46,
-    // elevation: 9,
-  },
-  actionButtonText: {
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  secondaryActions: {
-    flexDirection: 'column',
-    alignItems: 'center',
     height: '100%',
-    width: '100%',
   },
-  secondaryText: {
-    fontWeight: '600',
-    fontSize: 14,
-    letterSpacing: 0.5,
-  },
-  iconButtonCell: {
+  footerBlockRight: {
     flex: 1,
-    width: '100%',
+    flexDirection: 'column',
+    height: '100%',
+  },
+  footerBlockRightButton: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
   }
 });

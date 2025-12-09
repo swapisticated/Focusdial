@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { View } from 'react-native';
 import Animated, {
     cancelAnimation,
@@ -31,33 +31,34 @@ const CircleTimer: React.FC<CircleTimerProps> = ({
     mode
 }) => {
     const animatedProgress = useSharedValue(progress);
-    const wasActiveRef = useRef(isActive);
 
-    // Match DonutTimer's exact timing behavior
+    // Color scheme based on mode
+    const isLongBreak = mode === 'LONG_BREAK';
+    const ringColor = isLongBreak ? '#2a2a2a' : '#3C6153';
+    const dotColor = isLongBreak ? '#666666' : '#568b75';
+
     React.useEffect(() => {
         if (isActive) {
-            // Animate to the *next* second's progress over 1 second
-            // This ensures we reach 0 exactly when the timer ticks to 0
-            const step = totalDuration > 0 ? 1 / totalDuration : 0;
-            const target = Math.max(0, progress - step);
-
-            animatedProgress.value = withTiming(target, {
-                duration: 1000,
+            // Only start animation if not already running
+            animatedProgress.value = withTiming(0, {
+                duration: totalDuration * progress * 1000,
                 easing: Easing.linear,
             });
-        } else if (wasActiveRef.current && !isActive) {
-            // Transitioning from active to paused - freeze in place
-            cancelAnimation(animatedProgress);
         } else {
-            // When not active, animate to current progress smoothly
+            // When paused, just cancel the animation without snapping to new position
+            cancelAnimation(animatedProgress);
+        }
+    }, [isActive]);
+
+    // Separate effect to handle progress updates when not active
+    React.useEffect(() => {
+        if (!isActive) {
             animatedProgress.value = withTiming(progress, {
                 duration: 300,
                 easing: Easing.out(Easing.quad),
             });
         }
-
-        wasActiveRef.current = isActive;
-    }, [progress, isActive, totalDuration]);
+    }, [progress]);
 
     // Orbit radius = same as donut's ring center
     const radius = (size - strokeWidth) / 2;
@@ -93,7 +94,7 @@ const CircleTimer: React.FC<CircleTimerProps> = ({
                     width: size,
                     height: size,
                     borderRadius: size / 2,
-                    backgroundColor: '#3C6153',
+                    backgroundColor: ringColor,
                     position: 'absolute',
                 }}
             />
@@ -104,7 +105,7 @@ const CircleTimer: React.FC<CircleTimerProps> = ({
                     width: size - strokeWidth * 2,
                     height: size - strokeWidth * 2,
                     borderRadius: (size - strokeWidth * 2) / 2,
-                    backgroundColor: '#3C6153', // This masks the center like DonutTimer's fillColor
+                    backgroundColor: ringColor, // Same color as the ring
                     position: 'absolute',
                 }}
             />
@@ -116,7 +117,7 @@ const CircleTimer: React.FC<CircleTimerProps> = ({
                         width: dotSize,
                         height: dotSize,
                         borderRadius: dotSize / 2,
-                        backgroundColor: '#568b75',
+                        backgroundColor: dotColor,
                         position: 'absolute',
                     },
                     dotStyle
