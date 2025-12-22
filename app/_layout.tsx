@@ -1,15 +1,16 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import 'react-native-reanimated';
 import "../global.css";
 
 
 import { useColorScheme } from '@/components/useColorScheme';
 import { PomodoroProvider } from '@/context/PomodoroContext';
+import { isFirstLaunch } from '@/utils/storage';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -29,6 +30,7 @@ export default function RootLayout() {
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
     ...FontAwesome.font,
   });
+  const [isReady, setIsReady] = useState(false);
 
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
@@ -36,12 +38,23 @@ export default function RootLayout() {
   }, [error]);
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
+    const checkFirstLaunch = async () => {
+      if (loaded) {
+        const firstLaunch = await isFirstLaunch();
+        if (firstLaunch) {
+          // Redirect to onboarding after a small delay to ensure navigation is ready
+          setTimeout(() => {
+            router.replace('/onboarding');
+          }, 100);
+        }
+        setIsReady(true);
+        SplashScreen.hideAsync();
+      }
+    };
+    checkFirstLaunch();
   }, [loaded]);
 
-  if (!loaded) {
+  if (!loaded || !isReady) {
     return null;
   }
 
@@ -57,6 +70,9 @@ function RootLayoutNav() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="settings" options={{ headerShown: false }} />
+          <Stack.Screen name="statistics" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding" options={{ headerShown: false }} />
         </Stack>
       </PomodoroProvider>
     </ThemeProvider>

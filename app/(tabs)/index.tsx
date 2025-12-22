@@ -4,13 +4,15 @@ import { Text, View } from '@/components/Themed';
 import { usePomodoro } from '@/context/PomodoroContext';
 import { buttonPressHaptic, timerToggleHaptic, timerTouchHaptic } from '@/utils/haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
-import React, { useState } from 'react';
-import { Dimensions, Pressable, StatusBar, StyleSheet, TouchableOpacity } from 'react-native';
+import { router, Stack } from 'expo-router';
+import React, { useRef, useState } from 'react';
+import { Dimensions, Pressable, StatusBar, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import PagerView from 'react-native-pager-view';
+import { StatisticsContent } from '../statistics';
 
 // --- Swiss Design System ---
 const COLORS = {
-  bg: '#646464',        // Cream / Bone
+  bg: '#4e4e4eff',        // Cream / Bone
   bgDark: '#568b75',    // Muted Green (Alternative Theme from ref)
   primary: '#969696',   // Vibrant Orange-Red
   secondary: '#2a2a2a', // Muted Gold
@@ -26,6 +28,8 @@ export default function TabOneScreen() {
   const {
     state: { timeLeft, isActive, mode, pomodorosCompleted },
     settings,
+    currentTask,
+    setCurrentTask,
     startTimer,
     pauseTimer,
     resetTimer,
@@ -76,135 +80,204 @@ export default function TabOneScreen() {
   const DONUT_SIZE = SCREEN_WIDTH * 0.85;
   const STROKE_WIDTH = DONUT_SIZE * 0.3; // Very thick, as per reference
 
+  // Page state for swipeable navigation
+  const [currentPage, setCurrentPage] = useState(0);
+  const pagerRef = useRef<PagerView>(null);
+
+  const onPageSelected = (e: { nativeEvent: { position: number } }) => {
+    setCurrentPage(e.nativeEvent.position);
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle={isBreak ? "light-content" : "dark-content"} />
 
-      {/* --- Header --- */}
-      <View style={[styles.header, { backgroundColor: 'transparent' }]}>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>
-          {/* {mode === 'FOCUS' ? 'Lock In' : 'Rest'} */}
+      <PagerView
+        ref={pagerRef}
+        style={styles.pagerView}
+        initialPage={0}
+        onPageSelected={onPageSelected}
+      >
+        {/* Page 0: Timer Screen */}
+        <View key="timer" style={[styles.pageContainer, { backgroundColor: theme.bg }]}>
+          {/* --- Header --- */}
+          <View style={[styles.header, { backgroundColor: 'transparent' }]}>
+            <Text style={[styles.headerTitle, { color: theme.text }]}>
+              {mode === 'FOCUS'
+                ? 'Lock In'
+                : mode === 'SHORT_BREAK'
+                  ? 'Take Five'
+                  : 'Maintenance'}
+            </Text>
+            {/* Chevron to indicate swipe right for stats */}
+            <TouchableOpacity
+              onPress={() => pagerRef.current?.setPage(1)}
+              activeOpacity={0.7}
+              style={styles.settingsButton}
+            >
+              <Ionicons name="chevron-forward" size={28} color={theme.text} />
+            </TouchableOpacity>
+          </View>
 
-          {mode === 'FOCUS'
-            ? 'Lock In'
-            : mode === 'SHORT_BREAK'
-              ? 'Take Five'
-              : 'Maintenance'}
+          {/* --- Main Content (Donut Chart) --- */}
+          <View style={[styles.contentContainer, { backgroundColor: 'transparent' }]}>
+            <Pressable style={styles.donutContainer} onPress={timerTouchHaptic}>
+              {isBreak ? (
+                <CircleTimer
+                  size={DONUT_SIZE}
+                  strokeWidth={STROKE_WIDTH}
+                  progress={progress}
+                  totalDuration={totalDuration}
+                  isActive={isActive}
+                  color={theme.accent}
+                  trackColor={theme.bg}
+                  mode={mode}
+                />
+              ) : (
+                <DonutTimer
+                  size={DONUT_SIZE}
+                  strokeWidth={STROKE_WIDTH}
+                  progress={progress}
+                  totalDuration={totalDuration}
+                  isActive={isActive}
+                  color={theme.accent}
+                  trackColor={COLORS.secondary}
+                  fillColor={theme.bg}
+                  mode={mode}
+                />
+              )}
+            </Pressable>
 
-        </Text>
-      </View>
+            {/* Large Timer Display */}
+            <View style={[styles.statsContainer, { backgroundColor: 'transparent' }]}>
+              <Text style={[styles.timerText, { color: theme.text }]}>
+                {formatTime(timeLeft)}
+              </Text>
+              <View style={[styles.subStats, { backgroundColor: 'transparent' }]}>
+                <Text style={[styles.label, { color: theme.text }]}>Session</Text>
+                <Text style={[styles.value, { color: theme.text }]}>{pomodorosCompleted}</Text>
+              </View>
+            </View>
 
-      {/* --- Main Content (Donut Chart) --- */}
-      <View style={[styles.contentContainer, { backgroundColor: 'transparent' }]}>
-        <Pressable style={styles.donutContainer} onPress={timerTouchHaptic}>
-          {isBreak ? (
-            <CircleTimer
-              size={DONUT_SIZE}
-              strokeWidth={STROKE_WIDTH}
-              progress={progress}
-              totalDuration={totalDuration}
-              isActive={isActive}
-              color={theme.accent}
-              trackColor={theme.bg}
-              mode={mode}
-            />
-          ) : (
-            <DonutTimer
-              size={DONUT_SIZE}
-              strokeWidth={STROKE_WIDTH}
-              progress={progress}
-              totalDuration={totalDuration}
-              isActive={isActive}
-              color={theme.accent}
-              trackColor={COLORS.secondary}
-              fillColor={theme.bg}
-              mode={mode}
-            />
-          )}
-        </Pressable>
+            {/* Task Input */}
+            <View style={[styles.taskContainer, { backgroundColor: 'transparent' }]}>
+              <TextInput
+                style={[styles.taskInput, {
+                  color: theme.text,
+                  borderColor: theme.accent,
+                  backgroundColor: 'rgba(0,0,0,0.1)',
+                }]}
+                placeholder="What are you working on?"
+                placeholderTextColor={theme.accent}
+                value={currentTask}
+                onChangeText={setCurrentTask}
+                editable={!isActive}
+                selectTextOnFocus
+              />
+            </View>
+          </View>
 
-        {/* Large Timer Display */}
-        <View style={[styles.statsContainer, { backgroundColor: 'transparent' }]}>
-          <Text style={[styles.timerText, { color: theme.text }]}>
-            {formatTime(timeLeft)}
-          </Text>
-          {/* <View style={[styles.divider, { backgroundColor: theme.text, opacity: 0.2 }]} /> */}
-          <View style={[styles.subStats, { backgroundColor: 'transparent' }]}>
-            <Text style={[styles.label, { color: theme.text }]}>Session</Text>
-            <Text style={[styles.value, { color: theme.text }]}>{pomodorosCompleted}</Text>
+          {/* --- Footer Grid --- */}
+          <View style={[styles.footerGrid, {
+            borderTopColor: isLongBreak ? 'transparent' : '#373A41',
+            borderTopWidth: 2,
+            backgroundColor: theme.accent
+          }]}>
+            {/* Left Block: Main Action Button */}
+            <TouchableOpacity
+              style={[styles.footerBlockLeft, {
+                backgroundColor:
+                  isMainButtonPressed && isFocus ? theme.buttonPressedBg :
+                    isActive ? theme.secondary : theme.bg,
+                borderRightWidth: 2,
+                borderColor: isLongBreak ? 'rgba' : '#373A41',
+              }]}
+              onPress={() => {
+                timerToggleHaptic();
+                isActive ? pauseTimer() : startTimer();
+              }}
+              onPressIn={() => setIsMainButtonPressed(true)}
+              onPressOut={() => setIsMainButtonPressed(false)}
+              activeOpacity={1}
+            >
+              <Ionicons
+                name={isActive ? "square" : "play"}
+                size={32}
+                color={theme.buttonText}
+                style={{ marginLeft: isActive ? 0 : 4 }}
+              />
+            </TouchableOpacity>
+
+            {/* Right Column: Reset and Skip Buttons */}
+            <View style={[styles.footerBlockRight, { backgroundColor: theme.bg }]}>
+              {/* Reset Button Block */}
+              <TouchableOpacity
+                style={[styles.footerBlockRightButton, {
+                  backgroundColor: isResetButtonPressed ? theme.buttonPressedBg : 'transparent',
+                  borderBottomWidth: 2,
+                  borderColor: isLongBreak ? 'rgba(200,200,200,0.15)' : '#373A41',
+                }]}
+                onPress={() => {
+                  buttonPressHaptic();
+                  resetTimer();
+                }}
+                onPressIn={() => setIsResetButtonPressed(true)}
+                onPressOut={() => setIsResetButtonPressed(false)}
+                activeOpacity={1}
+              >
+                <Ionicons name="refresh" size={32} color={theme.buttonText} />
+              </TouchableOpacity>
+
+              {/* Skip Button Block */}
+              <TouchableOpacity
+                style={[styles.footerBlockRightButton, {
+                  backgroundColor: isSkipButtonPressed ? theme.buttonPressedBg : 'transparent'
+                }]}
+                onPress={() => {
+                  buttonPressHaptic();
+                  skipTimer();
+                }}
+                onPressIn={() => setIsSkipButtonPressed(true)}
+                onPressOut={() => setIsSkipButtonPressed(false)}
+                activeOpacity={1}
+              >
+                <Ionicons name="play-skip-forward" size={32} color={theme.buttonText} />
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
-      </View>
 
-      {/* --- Footer Grid --- */}
-      <View style={[styles.footerGrid, {
-        borderTopColor: isLongBreak ? 'transparent' : '#373A41',
-        borderTopWidth: 2,
-        backgroundColor: theme.accent
-      }]}>
-        {/* Left Block: Main Action Button */}
-        <TouchableOpacity
-          style={[styles.footerBlockLeft, {
-            backgroundColor:
-              isMainButtonPressed && isFocus ? theme.buttonPressedBg :
-                isActive ? theme.secondary : theme.bg,
-            borderRightWidth: 2,
-            borderColor: isLongBreak ? 'rgba' : '#373A41',
-          }]}
-          onPress={() => {
-            timerToggleHaptic();
-            isActive ? pauseTimer() : startTimer();
-          }}
-          onPressIn={() => setIsMainButtonPressed(true)}
-          onPressOut={() => setIsMainButtonPressed(false)}
-          activeOpacity={1}
-        >
-          <Ionicons
-            name={isActive ? "square" : "play"}
-            size={32}
-            color={theme.buttonText}
-            style={{ marginLeft: isActive ? 0 : 4 }}
-          />
-        </TouchableOpacity>
-
-        {/* Right Column: Reset and Skip Buttons */}
-        <View style={[styles.footerBlockRight, { backgroundColor: theme.bg }]}>
-          {/* Reset Button Block */}
-          <TouchableOpacity
-            style={[styles.footerBlockRightButton, {
-              backgroundColor: isResetButtonPressed ? theme.buttonPressedBg : 'transparent',
-              borderBottomWidth: 2,
-              borderColor: isLongBreak ? 'rgba(200,200,200,0.15)' : '#373A41',
-            }]}
-            onPress={() => {
-              buttonPressHaptic();
-              resetTimer();
-            }}
-            onPressIn={() => setIsResetButtonPressed(true)}
-            onPressOut={() => setIsResetButtonPressed(false)}
-            activeOpacity={1}
-          >
-            <Ionicons name="refresh" size={32} color={theme.buttonText} />
-          </TouchableOpacity>
-
-          {/* Skip Button Block */}
-          <TouchableOpacity
-            style={[styles.footerBlockRightButton, {
-              backgroundColor: isSkipButtonPressed ? theme.buttonPressedBg : 'transparent'
-            }]}
-            onPress={() => {
-              buttonPressHaptic();
-              skipTimer();
-            }}
-            onPressIn={() => setIsSkipButtonPressed(true)}
-            onPressOut={() => setIsSkipButtonPressed(false)}
-            activeOpacity={1}
-          >
-            <Ionicons name="play-skip-forward" size={32} color={theme.buttonText} />
-          </TouchableOpacity>
+        {/* Page 1: Statistics Screen */}
+        <View key="stats" style={[styles.pageContainer, { backgroundColor: theme.bg }]}>
+          {/* Stats Header */}
+          <View style={[styles.header, { backgroundColor: 'transparent' }]}>
+            {/* Chevron back to timer */}
+            <TouchableOpacity
+              onPress={() => pagerRef.current?.setPage(0)}
+              activeOpacity={0.7}
+              style={styles.settingsButton}
+            >
+              <Ionicons name="chevron-back" size={28} color={theme.text} />
+            </TouchableOpacity>
+            <Text style={[styles.headerTitle, { color: theme.text, textAlign: 'center' }]}>
+              Statistics
+            </Text>
+            {/* Settings button */}
+            <TouchableOpacity
+              onPress={() => {
+                buttonPressHaptic();
+                router.push('/settings');
+              }}
+              activeOpacity={0.7}
+              style={styles.settingsButton}
+            >
+              <Ionicons name="settings-outline" size={24} color={theme.text} />
+            </TouchableOpacity>
+          </View>
+          <StatisticsContent themeColors={{ bg: theme.bg, text: theme.text, accent: theme.accent }} />
         </View>
-      </View>
+      </PagerView>
     </View>
   );
 }
@@ -226,7 +299,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -1,
     lineHeight: 36,
-    width: '60%',
+    flex: 1,
+  },
+  settingsButton: {
+    padding: 8,
   },
   contentContainer: {
     flex: 1,
@@ -298,5 +374,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-  }
+  },
+  taskContainer: {
+    width: '100%',
+    marginTop: 16,
+  },
+  taskInput: {
+    fontSize: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    textAlign: 'center',
+  },
+  pagerView: {
+    flex: 1,
+  },
+  pageContainer: {
+    flex: 1,
+  },
 });

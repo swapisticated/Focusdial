@@ -5,6 +5,7 @@ import {
     scheduleTimerNotification,
     setupNotificationChannel,
 } from '@/utils/notifications';
+import { loadCurrentTask, loadSettings, saveCurrentTask, saveSession, saveSettings } from '@/utils/storage';
 import { useAudioPlayer } from 'expo-audio';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
@@ -12,13 +13,15 @@ import { AppState, AppStateStatus } from 'react-native';
 // Types
 export type PomodoroMode = 'FOCUS' | 'SHORT_BREAK' | 'LONG_BREAK';
 
-interface PomodoroSettings {
+export interface PomodoroSettings {
     focusTime: number; // in minutes
     shortBreakTime: number; // in minutes
     longBreakTime: number; // in minutes
     autoStartBreaks: boolean;
     autoStartPomodoros: boolean;
     longBreakInterval: number; // number of pomodoros before long break
+    soundEnabled: boolean;
+    vibrationEnabled: boolean;
 }
 
 interface PomodoroState {
@@ -31,6 +34,9 @@ interface PomodoroState {
 interface PomodoroContextType {
     state: PomodoroState;
     settings: PomodoroSettings;
+    settingsLoaded: boolean;
+    currentTask: string;
+    setCurrentTask: (task: string) => void;
     startTimer: () => void;
     pauseTimer: () => void;
     resetTimer: () => void;
@@ -45,6 +51,8 @@ const defaultSettings: PomodoroSettings = {
     autoStartBreaks: true,
     autoStartPomodoros: true,
     longBreakInterval: 4,
+    soundEnabled: true,
+    vibrationEnabled: true,
 };
 
 const PomodoroContext = createContext<PomodoroContextType | undefined>(undefined);
@@ -61,10 +69,12 @@ const getDuration = (currentMode: PomodoroMode, settings: PomodoroSettings): num
 
 export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [settings, setSettings] = useState<PomodoroSettings>(defaultSettings);
+    const [settingsLoaded, setSettingsLoaded] = useState(false);
     const [mode, setMode] = useState<PomodoroMode>('FOCUS');
     const [timeLeft, setTimeLeft] = useState(() => getDuration('FOCUS', defaultSettings));
     const [isActive, setIsActive] = useState(false);
     const [pomodorosCompleted, setPomodorosCompleted] = useState(0);
+    const [currentTask, setCurrentTaskState] = useState('');
 
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -75,9 +85,24 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const focusPlayer = useAudioPlayer(require('@/assets/sounds/focus_complete.mp3'));
     const breakPlayer = useAudioPlayer(require('@/assets/sounds/break_complete.mp3'));
 
-    // Initialize notifications and audio players on mount
+    // Initialize notifications, audio players, and load settings on mount
     useEffect(() => {
         const init = async () => {
+            // Load saved settings
+            const savedSettings = await loadSettings();
+            if (savedSettings) {
+                setSettings(savedSettings);
+                setTimeLeft(getDuration('FOCUS', savedSettings));
+            }
+
+            // Load current task
+            const savedTask = await loadCurrentTask();
+            if (savedTask) {
+                setCurrentTaskState(savedTask);
+            }
+
+            setSettingsLoaded(true);
+
             // Request notification permissions
             await requestNotificationPermissions();
             // Setup Android notification channel
@@ -178,6 +203,15 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             // Cancel any pending notification (timer completed naturally)
             cancelTimerNotification();
 
+            // Record completed session
+            saveSession({
+                type: mode,
+                duration: getDuration(mode, settings),
+                completedAt: new Date().toISOString(),
+                wasCompleted: true,
+                task: currentTask || undefined,
+            });
+
             // Haptic feedback
             timerCompleteHaptic();
 
@@ -192,7 +226,7 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
             transitionToNextMode();
         }
-    }, [timeLeft, isActive, mode, transitionToNextMode, focusPlayer, breakPlayer]);
+    }, [timeLeft, isActive, mode, transitionToNextMode, focusPlayer, breakPlayer, settings]);
 
     const startTimer = useCallback(async () => {
         // Set end time for timestamp-based tracking
@@ -237,13 +271,25 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }, [transitionToNextMode]);
 
     const updateSettings = useCallback((newSettings: Partial<PomodoroSettings>) => {
-        setSettings(prev => ({ ...prev, ...newSettings }));
+        setSettings(prev => {
+            const updated = { ...prev, ...newSettings };
+            saveSettings(updated); // Persist to storage
+            return updated;
+        });
+    }, []);
+
+    const setCurrentTask = useCallback((task: string) => {
+        setCurrentTaskState(task);
+        saveCurrentTask(task);
     }, []);
 
     return (
         <PomodoroContext.Provider value={{
             state: { timeLeft, isActive, mode, pomodorosCompleted },
             settings,
+            settingsLoaded,
+            currentTask,
+            setCurrentTask,
             startTimer,
             pauseTimer,
             resetTimer,
